@@ -1,54 +1,63 @@
-import React, { memo, useMemo } from 'react';
+import React, { memo, useCallback, useState } from 'react';
 import { Transaction } from '../types/transaction.types';
+import { formatInr } from '../utils/money';
 
-interface Props {
-  transactions: Transaction[];
+interface TransactionRowProps {
+  transaction: Transaction;
+  isSelected: boolean;
+  onClick: (id: string) => void;
 }
 
-const TransactionRow = memo(({ tx }: { tx: Transaction }) => (
-  <tr>
-    <td>{new Date(tx.createdAt).toLocaleDateString('en-IN')}</td>
-    <td>{tx.type}</td>
-    <td style={{ textAlign: 'right' }}>₹{tx.amount.toFixed(2)}</td>
-    <td>{tx.description ?? '—'}</td>
-    <td>
-      <span
-        style={{
-          color: tx.status === 'posted' ? 'green' : tx.status === 'reversed' ? 'orange' : 'red',
-        }}
-      >
-        {tx.status}
-      </span>
-    </td>
+const TransactionRow = memo(({ transaction, isSelected, onClick }: TransactionRowProps) => (
+  <tr
+    onClick={() => onClick(transaction.id)}
+    style={{ cursor: 'pointer', background: isSelected ? '#eef' : undefined }}
+  >
+    <td>{new Date(transaction.createdAt).toLocaleDateString('en-IN')}</td>
+    <td>{transaction.type}</td>
+    <td style={{ textAlign: 'right' }}>{formatInr(transaction.amount)}</td>
+    <td>{transaction.description || '—'}</td>
+    <td>{isSelected ? 'Selected' : ''}</td>
   </tr>
 ));
 
 TransactionRow.displayName = 'TransactionRow';
 
+interface Props {
+  transactions: Transaction[];
+}
+
+// React.memo on the row is not enough on its own: the parent passes each row an
+// onClick, and a new arrow function every render reads as a changed prop, so
+// every row re-renders anyway unless the handler identity is held stable.
 export const TransactionList: React.FC<Props> = ({ transactions }) => {
-  const total = useMemo(
-    () =>
-      transactions
-        .filter((t) => t.status === 'posted')
-        .reduce((sum, t) => (t.type === 'deposit' ? sum + t.amount : sum - t.amount), 0),
-    [transactions],
-  );
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const handleSelect = useCallback((id: string) => {
+    setSelectedId((current) => (current === id ? null : id));
+  }, []);
 
   return (
-    <div>
-      <p>Net posted total: ₹{total.toFixed(2)}</p>
-      <table aria-label="Transaction history">
-        <thead>
-          <tr>
-            <th>Date</th><th>Type</th><th>Amount</th><th>Description</th><th>Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          {transactions.map((tx) => (
-            <TransactionRow key={tx.id} tx={tx} />
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <table aria-label="Transaction history">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Type</th>
+          <th>Amount</th>
+          <th>Description</th>
+          <th />
+        </tr>
+      </thead>
+      <tbody>
+        {transactions.map((tx) => (
+          <TransactionRow
+            key={tx.id}
+            transaction={tx}
+            isSelected={tx.id === selectedId}
+            onClick={handleSelect}
+          />
+        ))}
+      </tbody>
+    </table>
   );
 };

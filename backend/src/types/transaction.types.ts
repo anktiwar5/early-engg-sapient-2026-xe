@@ -1,8 +1,10 @@
-export type TransactionType = 'deposit' | 'withdrawal' | 'transfer';
-export type TransactionStatus = 'idle' | 'posted' | 'reversed' | 'failed';
+import { ObjectId } from "mongodb";
+
+export type TransactionType = "deposit" | "withdrawal" | "transfer";
+export type TransactionStatus = "idle" | "posted" | "reversed" | "failed";
 
 export interface TransactionDocument {
-  _id?: string;
+  _id?: ObjectId;
   accountId: string;
   type: TransactionType;
   amount: number;

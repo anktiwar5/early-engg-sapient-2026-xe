@@ -1,6 +1,6 @@
 import React, { useEffect, useState, lazy, Suspense } from 'react';
 import { TransactionDTO, StatementRow } from '../types/statement.types';
-import { mapTransactionToRow } from '../lib/statementMapper';
+import { buildStatementRows } from '../lib/statementMapper';
 import { VirtualisedList } from './VirtualisedList';
 
 const PdfExport = lazy(() => import('./PdfExport'));
@@ -11,21 +11,43 @@ interface Props {
   accountId: string;
 }
 
+interface AccountDTO {
+  balance: number;
+}
+
 export const StatementView: React.FC<Props> = ({ accountId }) => {
   const [rows, setRows] = useState<StatementRow[]>([]);
   const [showPdf, setShowPdf] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch(`${API_BASE}/api/transactions/${accountId}`)
-      .then((r) => r.json())
-      .then((txns: TransactionDTO[]) => {
-        setRows(txns.map(mapTransactionToRow));
+    let cancelled = false;
+    setLoading(true);
+
+    Promise.all([
+      fetch(`${API_BASE}/api/customers/accounts/${accountId}`).then((r) => r.json() as Promise<AccountDTO>),
+      fetch(`${API_BASE}/api/transactions/${accountId}`).then((r) => r.json() as Promise<TransactionDTO[]>),
+    ])
+      .then(([account, txns]) => {
+        if (cancelled) return;
+        setRows(buildStatementRows(txns, account.balance));
+        setError(null);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setError('Could not load the statement');
         setLoading(false);
       });
+
+    return () => {
+      cancelled = true;
+    };
   }, [accountId]);
 
   if (loading) return <p aria-busy="true">Loading statement...</p>;
+  if (error) return <p role="alert">{error}</p>;
 
   return (
     <div>
@@ -39,7 +61,7 @@ export const StatementView: React.FC<Props> = ({ accountId }) => {
         renderRow={(row) => (
           <div style={{ display: 'flex', gap: 16, alignItems: 'center', padding: '0 8px' }}>
             <span style={{ width: 120 }}>{row.displayDate}</span>
-            <span style={{ flex: 1 }}>{row.description}</span>
+            <span style={{ flex: 1 }}>{row.description ?? '—'}</span>
             <span style={{ width: 100, textAlign: 'right' }}>{row.displayAmount}</span>
             <span style={{ width: 120, textAlign: 'right' }}>₹{row.balance.toFixed(2)}</span>
           </div>

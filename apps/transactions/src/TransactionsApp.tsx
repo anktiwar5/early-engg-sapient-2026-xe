@@ -1,43 +1,60 @@
-import React, { useState, useEffect } from 'react';
-import { TransactionForm } from './components/TransactionForm';
-import { TransactionList } from './components/TransactionList';
-import { Transaction } from './types/transaction.types';
-import { apiClient } from './lib/apiClient';
+import React, { useCallback, useEffect, useState } from "react";
+import { TransactionForm } from "./components/TransactionForm";
+import { TransactionList } from "./components/TransactionList";
+import { useTransaction } from "./hooks/useTransaction";
+import { getTransactions } from "./lib/api";
+import type { ApiResponse, Transaction } from "./types/transaction.types";
 
-const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:4000';
-
-// Demo: hard-coded accountId — in real app, would come from router params
-const DEMO_ACCOUNT_ID = 'demo-account-001';
+// The account the screen operates on. Point this at a real _id from your
+// `accounts` collection (mongosh: db.accounts.find()) before running.
+const DEMO_ACCOUNT_ID = "6a952fb2dc4361fc011ab7b8";
 
 export const TransactionsApp: React.FC = () => {
-  const [balance, setBalance] = useState(0);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [history, setHistory] = useState<ApiResponse<Transaction[]>>({
+    data: [],
+    error: null,
+    loading: true,
+  });
 
-  useEffect(() => {
-    apiClient<never, Transaction[]>(`${API_BASE}/api/transactions/${DEMO_ACCOUNT_ID}`)
-      .then(setTransactions)
-      .catch(console.error);
+  const load = useCallback(async () => {
+    setHistory((s) => ({ ...s, loading: true }));
+    try {
+      const transactions = await getTransactions(DEMO_ACCOUNT_ID);
+      setHistory({ data: transactions, error: null, loading: false });
+    } catch (err) {
+      setHistory({
+        data: [],
+        error:
+          err instanceof Error ? err.message : "Failed to load transactions",
+        loading: false,
+      });
+    }
   }, []);
 
-  const handleSuccess = (newBalance: number) => {
-    setBalance(newBalance);
-    // Refresh list after successful transaction
-    apiClient<never, Transaction[]>(`${API_BASE}/api/transactions/${DEMO_ACCOUNT_ID}`)
-      .then(setTransactions)
-      .catch(console.error);
-  };
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Balance shown by the form on a posted transaction comes from the status
+  // itself; the list refreshes here once a transaction goes through.
+  const { status, submit } = useTransaction(DEMO_ACCOUNT_ID, {
+    onPosted: load,
+  });
 
   return (
-    <div style={{ maxWidth: 800, margin: '0 auto', padding: 24 }}>
+    <div style={{ maxWidth: 800, margin: "0 auto", padding: 24 }}>
       <h1>Meridian — Transactions</h1>
-      <p>Current Balance: ₹{balance.toFixed(2)}</p>
+
       <TransactionForm
         accountId={DEMO_ACCOUNT_ID}
-        currentBalance={balance}
-        onSuccess={handleSuccess}
+        onSubmit={submit}
+        status={status}
       />
       <hr />
-      <TransactionList transactions={transactions} />
+
+      {history.loading && history.data.length === 0 && <p>Loading…</p>}
+      {history.error && <p style={{ color: "red" }}>{history.error}</p>}
+      <TransactionList transactions={history.data} />
     </div>
   );
 };

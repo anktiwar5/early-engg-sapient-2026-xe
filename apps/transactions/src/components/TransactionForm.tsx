@@ -1,99 +1,89 @@
-import React, { useState, useCallback } from 'react';
-import { TransactionStatus, TransactionType } from '../types/transaction.types';
-import { apiClient, generateIdempotencyKey } from '../lib/apiClient';
+import React, { useState } from 'react';
+import type {
+  TransactionFormData,
+  TransactionStatus,
+  TransactionType,
+} from '../types/transaction.types';
+import { getStatusMessage } from '../utils/statusMessage';
+import { formatInr } from '../utils/money';
 
 interface Props {
   accountId: string;
-  currentBalance: number;
-  onSuccess: (newBalance: number) => void;
+  onSubmit: (data: TransactionFormData) => void;
+  status: TransactionStatus;
 }
 
-const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:4000';
+const TYPES: TransactionType[] = ['deposit', 'withdrawal', 'transfer'];
 
-export const TransactionForm: React.FC<Props> = ({ accountId, currentBalance, onSuccess }) => {
+export const TransactionForm: React.FC<Props> = ({ accountId, onSubmit, status }) => {
   const [type, setType] = useState<TransactionType>('deposit');
   const [amount, setAmount] = useState('');
-  const [status, setStatus] = useState<TransactionStatus>({ kind: 'idle' });
-  const [idempotencyKey, setIdempotencyKey] = useState(generateIdempotencyKey);
+  const [description, setDescription] = useState('');
 
   const isSubmitting = status.kind === 'submitting';
 
-  const handleSubmit = useCallback(
-    async (e: React.FormEvent) => {
-      e.preventDefault();
-      const parsedAmount = parseFloat(amount);
-      if (isNaN(parsedAmount) || parsedAmount <= 0) return;
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const value = parseFloat(amount);
+    if (isNaN(value) || value <= 0) return;
 
-      setStatus({ kind: 'submitting' });
-
-      try {
-        const data = await apiClient<
-          { accountId: string; type: TransactionType; amount: number },
-          { transactionId: string; status: string }
-        >(`${API_BASE}/api/transactions`, {
-          method: 'POST',
-          body: { accountId, type, amount: parsedAmount },
-          idempotencyKey,
-        });
-
-        const newBalance =
-          type === 'deposit' ? currentBalance + parsedAmount : currentBalance - parsedAmount;
-
-        setStatus({ kind: 'posted', transactionId: data.transactionId, newBalance });
-        onSuccess(newBalance);
-        setAmount('');
-        setIdempotencyKey(generateIdempotencyKey());
-      } catch (err) {
-        setStatus({ kind: 'failed', error: err instanceof Error ? err.message : 'Unknown error' });
-      }
-    },
-    [accountId, amount, type, currentBalance, idempotencyKey, onSuccess],
-  );
+    onSubmit({
+      accountId,
+      type,
+      amount: value,
+      description: description.trim() || undefined,
+    });
+  };
 
   return (
     <div>
       <form onSubmit={handleSubmit} aria-label="Transaction form">
-        <fieldset>
-          <legend>Transaction Type</legend>
-          {(['deposit', 'withdrawal'] as TransactionType[]).map((t) => (
-            <label key={t} style={{ marginRight: 16 }}>
-              <input
-                type="radio"
-                name="type"
-                value={t}
-                checked={type === t}
-                onChange={() => setType(t)}
-              />
-              {' '}{t.charAt(0).toUpperCase() + t.slice(1)}
-            </label>
-          ))}
-        </fieldset>
+        <div>
+          <label htmlFor="tx-type">Type</label>{' '}
+          <select
+            id="tx-type"
+            value={type}
+            onChange={(e) => setType(e.target.value as TransactionType)}
+          >
+            {TYPES.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </div>
 
-        <label htmlFor="amount">Amount (INR)</label>
-        <input
-          id="amount"
-          type="number"
-          min="1"
-          step="0.01"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          disabled={isSubmitting}
-        />
+        <div>
+          <label htmlFor="tx-amount">Amount (INR)</label>{' '}
+          <input
+            id="tx-amount"
+            type="number"
+            min="1"
+            step="0.01"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+          />
+        </div>
 
-        <button type="submit" disabled={isSubmitting || !amount} aria-busy={isSubmitting}>
+        <div>
+          <label htmlFor="tx-desc">Description</label>{' '}
+          <input
+            id="tx-desc"
+            type="text"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </div>
+
+        <button type="submit" disabled={isSubmitting} aria-busy={isSubmitting}>
           {isSubmitting ? 'Processing…' : 'Submit'}
         </button>
       </form>
 
+      <p role="status">{getStatusMessage(status)}</p>
+
       {status.kind === 'posted' && (
-        <p role="status" style={{ color: 'green' }}>
-          Transaction posted. New balance: ₹{status.newBalance.toFixed(2)}
-        </p>
-      )}
-      {status.kind === 'failed' && (
-        <p role="alert" style={{ color: 'red' }}>
-          {status.error}
-        </p>
+        <p style={{ color: 'green' }}>New balance: {formatInr(status.newBalance)}</p>
       )}
     </div>
   );

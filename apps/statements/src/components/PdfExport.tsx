@@ -8,7 +8,9 @@ interface Props {
 
 const PdfExport: React.FC<Props> = ({ rows, accountId }) => {
   const handleExport = () => {
-    const csv = rows.map(r => `${r.displayDate},${r.description},${r.displayAmount}`).join('\n');
+    const csv = rows
+      .map(r => `${r.displayDate},${r.description ?? ''},${r.displayAmount},${r.balance.toFixed(2)}`)
+      .join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
